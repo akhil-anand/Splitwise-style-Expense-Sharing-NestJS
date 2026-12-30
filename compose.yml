@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: expenses
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: expenses
+    ports:
+      - "127.0.0.1:${DB_PORT:-55450}:5432"
+    volumes:
+      - expensesdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U expenses -d expenses"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build:
+      context: .
+      target: build
+    environment:
+      DATABASE_URL: postgresql://expenses:${POSTGRES_PASSWORD}@db:5432/expenses
+    command: ["npm", "run", "migrate"]
+    depends_on:
+      db:
+        condition: service_healthy
+  app:
+    build:
+      context: .
+      labels:
+        org.opencontainers.image.source: "https://github.com/${GITHUB_REPOSITORY:-akhil-anand/Splitwise-style-Expense-Sharing-NestJS}"
+    environment:
+      DATABASE_URL: postgresql://expenses:${POSTGRES_PASSWORD}@db:5432/expenses
+      PORT: 3000
+      PUBLIC_PORT: ${PORT:-3700}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      ORIGIN: ${ORIGIN:-http://localhost:5173}
+    ports:
+      - "${PORT:-3700}:3000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+volumes:
+  expensesdata: {}

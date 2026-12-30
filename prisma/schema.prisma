@@ -1,0 +1,101 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String    @id @default(uuid()) @db.Uuid
+  email       String    @unique
+  password    String
+  sessions    Session[]
+  groups      Group[]
+  memberships Member[]
+  shares      Share[]
+}
+
+model Session {
+  digest  String   @id
+  userId  String   @db.Uuid
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires DateTime
+
+  @@index([userId])
+  @@index([expires])
+}
+
+model Group {
+  id       String   @id @default(uuid()) @db.Uuid
+  name     String   @db.VarChar(100)
+  currency String   @db.Char(3)
+  ownerId  String   @db.Uuid
+  owner    User     @relation(fields: [ownerId], references: [id])
+  members  Member[]
+
+  @@index([ownerId])
+}
+
+model Member {
+  groupId  String       @db.Uuid
+  userId   String       @db.Uuid
+  group    Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user     User         @relation(fields: [userId], references: [id])
+  expenses Expense[]
+  sent     Settlement[] @relation("Sent")
+  received Settlement[] @relation("Received")
+
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+enum Method {
+  equal
+  exact
+  percent
+}
+
+model Expense {
+  id          String   @id @default(uuid()) @db.Uuid
+  groupId     String   @db.Uuid
+  payerId     String   @db.Uuid
+  payer       Member   @relation(fields: [groupId, payerId], references: [groupId, userId])
+  requestId   String   @db.Uuid
+  description String   @db.VarChar(200)
+  amount      Int
+  method      Method
+  shares      Share[]
+  createdAt   DateTime @default(now())
+
+  @@unique([groupId, requestId])
+  @@index([groupId, createdAt])
+}
+
+model Share {
+  expenseId String  @db.Uuid
+  expense   Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  userId    String  @db.Uuid
+  user      User    @relation(fields: [userId], references: [id])
+  amount    Int
+  value     Int?
+
+  @@id([expenseId, userId])
+  @@index([userId])
+}
+
+model Settlement {
+  id        String   @id @default(uuid()) @db.Uuid
+  groupId   String   @db.Uuid
+  fromId    String   @db.Uuid
+  toId      String   @db.Uuid
+  sender    Member   @relation("Sent", fields: [groupId, fromId], references: [groupId, userId])
+  recipient Member   @relation("Received", fields: [groupId, toId], references: [groupId, userId])
+  amount    Int
+  requestId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([groupId, requestId])
+  @@index([groupId, createdAt])
+}

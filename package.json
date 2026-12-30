@@ -1,0 +1,62 @@
+{
+  "name": "expenses-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.js",
+    "build": "prisma generate && node --check src/main.js",
+    "test:cov": "npm run coverage",
+    "db:studio": "prisma studio",
+    "docker:up": "docker compose up -d --build --wait",
+    "docker:down": "docker compose down",
+    "start": "node --env-file-if-exists=.env src/main.js",
+    "dev": "node --env-file-if-exists=.env --watch src/main.js",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "seed": "node --env-file-if-exists=.env prisma/seed.js",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "node --env-file-if-exists=.env --test",
+    "coverage": "npm test -- --experimental-test-coverage --test-coverage-include=src/**/*.js --test-coverage-exclude=src/main.js --test-coverage-lines=90 --test-coverage-functions=90 --test-coverage-branches=90",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "*.js": [
+      "eslint --fix --max-warnings 0",
+      "prettier --write"
+    ],
+    "*.{md,json,yml}": "prettier --write"
+  },
+  "dependencies": {
+    "@nestjs/common": "11",
+    "@nestjs/core": "11",
+    "@nestjs/platform-express": "11",
+    "@nestjs/swagger": "11",
+    "@prisma/client": "6",
+    "express-rate-limit": "latest",
+    "helmet": "latest",
+    "pino": "latest",
+    "reflect-metadata": "latest",
+    "rxjs": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@eslint/js": "10",
+    "eslint": "10",
+    "globals": "latest",
+    "husky": "9",
+    "lint-staged": "latest",
+    "prettier": "latest",
+    "prisma": "6",
+    "supertest": "latest"
+  },
+  "overrides": {
+    "deepmerge-ts": "8",
+    "effect": "3.22.1"
+  }
+}

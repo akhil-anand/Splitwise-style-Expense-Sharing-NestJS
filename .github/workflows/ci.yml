@@ -1,0 +1,87 @@
+name: Verify and publish
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      HUSKY: "0"
+      LOG_LEVEL: silent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: |
+          npm run setup
+          docker compose up -d --wait db
+          npm ci
+          npm run generate
+          npm run migrate
+          npm run seed
+          npm run lint
+          npm run format:check
+          npm audit
+      - shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p coverage
+          npm run coverage | tee coverage/report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: coverage/
+      - run: |
+          docker compose up --build -d --wait --wait-timeout 120
+          curl --fail http://localhost:3700/health
+      - name: Publish the tested image to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/$repo"
+          package="${repo#*/}"
+          scope=users
+          if [[ "${{ github.event.repository.owner.type }}" == Organization ]]; then
+            scope=orgs
+          fi
+          # An unpublished package can also return 404. Never block its first push.
+          if linked=$(gh api "/$scope/$GITHUB_REPOSITORY_OWNER/packages/container/$package" --jq '.repository.full_name // ""'); then
+            if [[ "${linked,,}" != "$repo" ]]; then
+              echo "::warning::Package is linked to ${linked:-no repository}. Check Manage Actions access for $GITHUB_REPOSITORY."
+            else
+              echo "Package metadata is readable and linked to $GITHUB_REPOSITORY."
+            fi
+          else
+            echo "Package is new or metadata is unavailable to the workflow token."
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          tested=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q app)")
+          platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$tested")
+          push_args=()
+          for tag in "$GITHUB_SHA" latest; do
+            docker tag "$tested" "$image:$tag"
+            if docker push "${push_args[@]}" "$image:$tag"; then
+              continue
+            fi
+            # Keep both tags on the same manifest format. Only retry the first tag.
+            if [[ "$tag" == "$GITHUB_SHA" ]]; then
+              echo "::warning::Default push failed. Retrying the tested $platform image without the index or attestations."
+              push_args=(--platform "$platform")
+              if docker push "${push_args[@]}" "$image:$tag"; then
+                continue
+              fi
+            fi
+            echo "::error::Push failed for $image:$tag. If denied, check Package settings > Manage Actions access > $GITHUB_REPOSITORY > Write."
+            exit 1
+          done
+      - if: always()
+        run: docker compose down -v
